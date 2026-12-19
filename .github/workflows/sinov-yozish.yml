@@ -1,0 +1,15 @@
+name: sinov-yozish
+on:
+  push:
+    branches: [sinov-yozish]
+permissions:
+  contents: write
+jobs:
+  t:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          date > yozish_sinovi.txt
+          git config user.name "chorsoo-bot"; git config user.email "chorsoo-bot@users.noreply.github.com"
+          git add yozish_sinovi.txt && git commit -m "yozish sinovi" && git push
