@@ -1,8 +1,14 @@
 name: Kurs posti (07:00)
 on:
+  # GitHub jadvali 1 soatgacha kechikishi mumkin, shuning uchun 05:10 dan boshlab bir necha marta urinadi.
+  # Birinchi ishga tushgani 06:50 gacha kutadi, narxlarni yig'adi va aynan 07:00 da yuboradi.
+  # Qolganlari bugun chiqqanini ko'rib, hech narsa qilmaydi.
   schedule:
-    - cron: "35 1 * * *"   # 06:35 Toshkent: tayyorlaydi va 07:00 ni kutadi
-    - cron: "5 2 * * *"    # 07:05 Toshkent: zaxira, birinchisi chiqmagan bo'lsagina ishlaydi
+    - cron: "10 0 * * *"   # 05:10 Toshkent
+    - cron: "40 0 * * *"   # 05:40
+    - cron: "10 1 * * *"   # 06:10
+    - cron: "40 1 * * *"   # 06:40
+    - cron: "5 2 * * *"    # 07:05, oxirgi zaxira
   workflow_dispatch:
     inputs:
       rejim:
@@ -19,7 +25,7 @@ concurrency:
 jobs:
   post:
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 150
     steps:
       - uses: actions/checkout@v4
         with:

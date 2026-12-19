@@ -368,6 +368,14 @@ def main():
         log(f"Bugungi ({bugun}) post allaqachon chiqqan, qayta yuborilmaydi.")
         return
 
+    if rejim == "kanal":
+        # erta ishga tushgan bo'lsa, narxlar yangi bo'lishi uchun 06:50 gacha kutadi
+        tayyor = dt.datetime.combine(bugun, dt.time(6, 50), TZ)
+        kut = (tayyor - dt.datetime.now(TZ)).total_seconds()
+        if kut > 0:
+            log(f"06:50 gacha {int(kut)} soniya kutiladi")
+            time.sleep(kut)
+
     try:
         data, matn, narxlar = yigish(bugun, oldingi)
     except Exception as e:
