@@ -110,9 +110,13 @@ def qulaykurs():
     oladi, sotadi = {}, {}
     for nom, buy, sell in re.findall(
             r'<tr data-bank="([^"]+)"[^>]*>.*?class="num c-buy">([\d ]+)</td>\s*<td class="num c-sell">([\d ]+)</td>', t, re.S):
-        n = html.unescape(nom)
-        oladi[kalit(n)] = (n, son(buy), None)
-        sotadi[kalit(n)] = (n, son(sell), None)
+        n, k = html.unescape(nom), kalit(html.unescape(nom))
+        b, sl = son(buy), son(sell)
+        # bir bank bir necha qatorda chiqsa, eng yaxshi kursi olinadi
+        if k not in oladi or b > oladi[k][1]:
+            oladi[k] = (n, b, None)
+        if k not in sotadi or sl < sotadi[k][1]:
+            sotadi[k] = (n, sl, None)
     log(f"qulaykurs.uz: {len(oladi)} ta bank")
     return oladi, sotadi
 
