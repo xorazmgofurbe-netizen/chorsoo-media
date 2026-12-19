@@ -1,0 +1,40 @@
+name: Kurs posti (07:00)
+on:
+  schedule:
+    - cron: "35 1 * * *"   # 06:35 Toshkent: tayyorlaydi va 07:00 ni kutadi
+    - cron: "5 2 * * *"    # 07:05 Toshkent: zaxira, birinchisi chiqmagan bo'lsagina ishlaydi
+  workflow_dispatch:
+    inputs:
+      rejim:
+        description: "sinov = faqat menga, kanal = kanalga"
+        required: true
+        default: sinov
+        type: choice
+        options: [sinov, kanal]
+permissions:
+  contents: write
+concurrency:
+  group: kurs-posti
+  cancel-in-progress: false
+jobs:
+  post:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - run: pip install -q pillow
+      - name: Narxlar, rasm va yuborish
+        env:
+          KURS_BOT_TOKEN: ${{ secrets.KURS_BOT_TOKEN }}
+          KANAL: ${{ secrets.KANAL }}
+          ADMIN_CHAT: ${{ secrets.ADMIN_CHAT }}
+        run: python3 kurs_bot/kurs.py ${{ github.event_name == 'schedule' && 'kanal' || inputs.rejim }}
+      - name: Bugun chiqqanini belgilash
+        if: success()
+        run: |
+          git config user.name "chorsoo-bot"
+          git config user.email "chorsoo-bot@users.noreply.github.com"
+          git add kurs_bot/holat.json || true
+          git diff --cached --quiet || (git commit -m "Kurs posti $(TZ=Asia/Tashkent date +%F)" && git push)
