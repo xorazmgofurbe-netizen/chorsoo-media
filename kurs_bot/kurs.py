@@ -134,8 +134,8 @@ def eng_yaxshi(manbalar, tur):
                     nom = re.sub(r"\s+", " ", l[k][0]).strip()
                     break
         if len(lug) > 1 and len(vs) >= 2:
-            if max(vs) - min(vs) <= 5:          # ikki sayt bir xil kursni ko'rsatdi
-                tasdiq.append((nom, statistics.median(vs)))
+            if max(vs) - min(vs) <= 5:          # ikki sayt bir xil (5 so'mgacha farq) kursni ko'rsatdi
+                tasdiq.append((nom, vs[-1]))     # qulaykurs qiymati: har bank uchun yangilangan vaqti bor
             else:
                 log(f"  ~ {nom}: saytlar farq qiladi {vs}, olinmadi")
         else:
@@ -183,6 +183,30 @@ def swissquote(belgi):
     except Exception as e:
         log(f"  ! swissquote {belgi}: {e}")
         return None
+
+
+def cnbc(belgilar):
+    t = ol("https://quote.cnbc.com/quote-html-webservice/restQuote/symbolType/symbol?symbols="
+           + "|".join(belgilar) + "&requestMethod=itv&noform=1&partnerId=2&fund=1&exthrs=1&output=json")
+    natija = {}
+    if t:
+        try:
+            for q in json.loads(t)["FormattedQuoteResult"]["FormattedQuote"]:
+                natija[q["symbol"]] = float(q["last"].replace(",", ""))
+        except Exception as e:
+            log(f"  ! cnbc: {e}")
+    return natija
+
+
+def te_brent():
+    """Trading Economics: narx va oxirgi kunlik o'zgarish foizi."""
+    t = ol("https://tradingeconomics.com/commodity/brent-crude-oil")
+    if not t:
+        return None, None
+    narx = re.search(r'"last":([\d.]+)', t)
+    f = re.search(r'Brent (rose|fell) to [\d.]+ USD/Bbl on [^,]+, (?:up|down) ([\d.]+)%', t)
+    foiz = (float(f.group(2)) * (1 if f.group(1) == "rose" else -1)) if f else None
+    return (float(narx.group(1)) if narx else None), foiz
 
 
 def tanla(nom, qiymatlar, oldingi=None):
@@ -244,8 +268,14 @@ def yigish(bugun, oldingi):
     y = {k: yahoo(s) for k, s in (("oltin", "GC=F"), ("kumush", "SI=F"), ("neft", "BZ=F"), ("mis", "HG=F"))}
     oltin = tanla("Oltin, $/unsiya", [y["oltin"] and y["oltin"]["narx"], gold_api("XAU"), swissquote("XAU")], op.get("oltin"))
     kumush = tanla("Kumush, $/unsiya", [y["kumush"] and y["kumush"]["narx"], gold_api("XAG"), swissquote("XAG")], op.get("kumush"))
-    neft = tanla("Neft Brent, $/barrel", [y["neft"] and y["neft"]["narx"]], op.get("neft"))
-    mis = tanla("Mis, $/funt", [y["mis"] and y["mis"]["narx"], gold_api("HG")], op.get("mis"))
+    cn = cnbc(["@LCO.1", "@HG.1"])
+    te_narx, te_foiz = te_brent()
+    # Brent: ICE Brent (CNBC va Trading Economics). Yahoo'dagi BZ=F boshqa birja, faqat ikkalasi ishlamasa olinadi.
+    neft = tanla("Neft Brent, $/barrel", [cn.get("@LCO.1"), te_narx], op.get("neft")) \
+        or tanla("Neft Brent (zaxira, Yahoo), $/barrel", [y["neft"] and y["neft"]["narx"]], op.get("neft"))
+    if te_foiz is not None and y["neft"]:
+        y["neft"]["foiz"] = te_foiz
+    mis = tanla("Mis, $/funt", [y["mis"] and y["mis"]["narx"], cn.get("@HG.1"), gold_api("HG")], op.get("mis"))
     if None in (oltin, kumush, neft, mis):
         raise RuntimeError("Jahon narxlaridan biri olinmadi")
     foiz = lambda k: round(y[k]["foiz"], 1) if y[k] and y[k]["foiz"] is not None else 0.0
