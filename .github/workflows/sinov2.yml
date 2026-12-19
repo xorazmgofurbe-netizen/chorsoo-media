@@ -1,0 +1,27 @@
+name: sinov-neft
+on:
+  push:
+    branches: [sinov]
+jobs:
+  t:
+    runs-on: ubuntu-latest
+    steps:
+      - run: |
+          UA="Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124 Safari/537.36"
+          for u in \
+            "https://quote.cnbc.com/quote-html-webservice/restQuote/symbolType/symbol?symbols=@LCO.1|@HG.1|@GC.1|@SI.1&requestMethod=itv&noform=1&partnerId=2&fund=1&exthrs=1&output=json" \
+            "https://query1.finance.yahoo.com/v8/finance/chart/BZ%3DF?range=5d&interval=1d" \
+            "https://query2.finance.yahoo.com/v7/finance/quote?symbols=BZ=F" \
+            "https://www.marketwatch.com/investing/future/brn00?countrycode=uk" \
+            "https://tradingeconomics.com/commodity/brent-crude-oil" \
+            ; do
+            echo "=================== $u"
+            curl -sSL -m 25 -A "$UA" -w "\nHTTP %{http_code} bytes %{size_download}\n" "$u" -o o.txt
+            python3 -c "
+          import re;t=open('o.txt',errors='replace').read()
+          if len(t)<6000 or t.lstrip()[:1] in '{[': print(t[:2500])
+          else:
+            for k in ['Brent','\"last\"','price','89.','88.','87.','90.']:
+              for m in list(re.finditer(re.escape(k),t))[:2]: print('--',k,'::',re.sub(r'\s+',' ',t[max(0,m.start()-250):m.start()+250]))
+          "
+          done

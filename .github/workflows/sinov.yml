@@ -8,7 +8,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: pip install -q pillow
-      - run: python3 kurs_bot/kurs.py quruq
+      - run: python3 kurs_bot/kurs.py quruq && echo "=== DATA ===" && cat kurs_data.json
       - uses: actions/upload-artifact@v4
         with:
           name: natija
