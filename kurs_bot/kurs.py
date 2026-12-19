@@ -208,7 +208,7 @@ def te_brent():
     if not t:
         return None, None
     narx = re.search(r'"last":([\d.]+)', t)
-    f = re.search(r'Brent (rose|fell) to [\d.]+ USD/Bbl on [^,]+, (?:up|down) ([\d.]+)%', t)
+    f = re.search(r'Brent (rose|fell) to [\d.]+ USD/Bbl on [^.<]*?(?:up|down) ([\d.]+)%', t)
     foiz = (float(f.group(2)) * (1 if f.group(1) == "rose" else -1)) if f else None
     return (float(narx.group(1)) if narx else None), foiz
 
