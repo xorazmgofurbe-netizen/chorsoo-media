@@ -16,7 +16,7 @@ Muhit o'zgaruvchilari (GitHub Secrets):
   KANAL           - kanal, masalan @Chorsoo
   ADMIN_CHAT      - Gafurning Telegram ID'si (sinov va xato xabarlari uchun)
 """
-import datetime as dt, html, json, os, re, statistics, subprocess, sys, time, urllib.request
+import datetime as dt, html, json, os, re, statistics, subprocess, sys, time, urllib.error, urllib.request
 
 PAPKA = os.path.dirname(os.path.abspath(__file__))
 HOLAT = os.path.join(PAPKA, "holat.json")          # oxirgi yuborilgan kun va narxlar
@@ -35,12 +35,18 @@ def log(*a):
     print(s, flush=True)
 
 
-def ol(url, tries=3):
+SAHIFA = {}                                        # bir urinish ichida bir sahifa qayta yuklanmaydi
+
+
+def ol(url, tries=3, timeout=25):
+    if SAHIFA.get(url):
+        return SAHIFA[url]
     for i in range(tries):
         try:
             req = urllib.request.Request(url, headers={"User-Agent": UA, "Accept-Language": "uz,ru;q=0.8,en;q=0.6"})
-            with urllib.request.urlopen(req, timeout=25) as r:
-                return r.read().decode("utf-8", "replace")
+            with urllib.request.urlopen(req, timeout=timeout) as r:
+                SAHIFA[url] = r.read().decode("utf-8", "replace")
+                return SAHIFA[url]
         except Exception as e:
             log(f"  ! {url[:70]} ({i+1}-urinish): {e}")
             time.sleep(4 * (i + 1))
@@ -53,13 +59,61 @@ def son(t):
 
 # ---------------------------------------------------------------- DOLLAR (Markaziy bank)
 
-def markaziy_bank(bugun):
-    t = ol(f"https://cbu.uz/uz/arkhiv-kursov-valyut/json/USD/{bugun:%Y-%m-%d}/")
-    if not t:
+def mb_cbu(bugun):
+    for url in (f"https://cbu.uz/uz/arkhiv-kursov-valyut/json/USD/{bugun:%Y-%m-%d}/",
+                "https://cbu.uz/ru/arkhiv-kursov-valyut/json/"):
+        t = ol(url, tries=2, timeout=15)
+        if not t:
+            continue
+        try:
+            j = next(x for x in json.loads(t) if x["Ccy"] == "USD")
+            return {"kurs": float(j["Rate"]), "farq": float(j["Diff"]), "sana": j["Date"]}
+        except Exception as e:
+            log(f"  ! cbu.uz javobi tushunarsiz: {e}")
+    return None
+
+
+def mb_zaxira():
+    """cbu.uz ishlamasa: Markaziy bank kursini ko'chirib turadigan uchta sayt. {sayt: (kurs, farq yoki None)}"""
+    n = {}
+    t = ol("https://qulaykurs.uz/", tries=2)
+    m = t and re.search(r"Markaziy bank kursi[^<]{0,12}1 dollar = ([\d\s\u00a0]+,\d\d) so.m(?: \(kechagidan ([+\-\u2212][\d\s\u00a0]+(?:,\d+)?)\))?", t)
+    if m:
+        n["qulaykurs.uz"] = (son(m.group(1)), son(m.group(2).replace("\u2212", "-")) if m.group(2) else None)
+    t = ol("https://bank.uz/uz/currency", tries=2)
+    m = t and re.search(r'<span class="medium-text">\s*(1\d \d{3}\.\d\d)\s*</span>', t)
+    if m:
+        n["bank.uz"] = (son(m.group(1)), None)
+    t = ol("https://goldenpages.uz/kurs/", tries=2)
+    v = re.findall(r'<td>\s*<span class="text-nowrap">\s*(1\d \d{3}\.\d\d)\s*</span>', t) if t else []
+    v = [son(x) for i, x in enumerate(v) if i == 0 or x != v[i - 1]]
+    if v:
+        n["goldenpages.uz"] = (v[0], round(v[0] - v[1], 2) if len(v) > 1 and abs(v[1] / v[0] - 1) < 0.03 else None)
+    return n
+
+
+def markaziy_bank(bugun, oldingi):
+    mb = mb_cbu(bugun)
+    if mb:
+        log(f"Markaziy bank: {mb['kurs']} ({mb['farq']}), {mb['sana']}")
+        return mb
+    z = mb_zaxira()
+    log("cbu.uz javob bermadi, zaxira manbalar:", z)
+    if not z:
         return None
-    j = json.loads(t)[0]
-    log(f"Markaziy bank: {j['Rate']} ({j['Diff']}), {j['Date']}")
-    return {"kurs": float(j["Rate"]), "farq": float(j["Diff"]), "sana": j["Date"]}
+    qiymat = [k for k, _ in z.values()]
+    kurs = max(qiymat, key=qiymat.count)               # ko'pchilik ko'rsatgan kurs
+    eski = oldingi.get("narxlar", {}).get("usd")
+    if qiymat.count(kurs) < 2 and eski and abs(kurs / eski - 1) > 0.02:
+        raise RuntimeError(f"Dollar kursi shubhali: faqat bitta zaxira sayt {kurs} deyapti, oldingisi {eski}")
+    farqlar = [f for k, f in z.values() if k == kurs and f is not None]
+    if farqlar:
+        farq = farqlar[0]
+    elif eski == kurs:
+        farq = oldingi["narxlar"].get("usd_farq", 0.0)
+    else:
+        farq = round(kurs - eski, 2) if eski else 0.0
+    return {"kurs": kurs, "farq": farq, "sana": f"{bugun:%d.%m.%Y}"}
 
 
 # ---------------------------------------------------------------- BANKLAR (2 manba, solishtirib)
@@ -213,7 +267,7 @@ def te_brent():
     return (float(narx.group(1)) if narx else None), foiz
 
 
-def tanla(nom, qiymatlar, oldingi=None):
+def tanla_(nom, qiymatlar, oldingi=None):
     """Bir nechta manbadan o'rtadagi qiymat; boshqalardan 3% dan ko'p uzoqlashgani tashlanadi."""
     q = [v for v in qiymatlar if v]
     if not q:
@@ -226,6 +280,14 @@ def tanla(nom, qiymatlar, oldingi=None):
         raise RuntimeError(f"{nom}: {natija:.2f} kechagidan ({oldingi:.2f}) juda farq qiladi")
     log(f"{nom}: manbalar {[round(v, 3) for v in q]}" + (f", tashlandi {tashlandi}" if tashlandi else "") + f" -> {natija:.3f}")
     return natija
+
+
+def tanla_yumshoq(nom, qiymatlar, oldingi=None):
+    try:
+        return tanla_(nom, qiymatlar, oldingi)
+    except RuntimeError as e:
+        log("  ~", e, "- bugun ko'rsatilmaydi")
+        return None
 
 
 # ---------------------------------------------------------------- OLTIN QUYMA (Markaziy bank)
@@ -254,19 +316,22 @@ def dollarda(v):
     return "$" + f"{v:,.2f}".replace(",", " ").replace(".", ",")
 
 
-def yigish(bugun, oldingi):
-    mb = markaziy_bank(bugun)
+def yigish(bugun, oldingi, yumshoq=False):
+    """yumshoq=True: bank kurslari yoki jahon narxlaridan biri topilmasa ham, qolgani bilan post tayyorlanadi."""
+    SAHIFA.clear()
+    mb = markaziy_bank(bugun, oldingi)
     if not mb:
-        raise RuntimeError("Markaziy bank kursi olinmadi")
+        raise RuntimeError("Markaziy bank kursi olinmadi (cbu.uz va uchta zaxira sayt)")
 
     manbalar = [bank_uz(), qulaykurs()]
-    if not any(manbalar):
+    if not any(manbalar) and not yumshoq:
         raise RuntimeError("Bank kurslari olinmadi (bank.uz va qulaykurs.uz)")
-    sot = eng_yaxshi(manbalar, "oladi")      # siz sotsangiz: bank oladi
-    ol_ = eng_yaxshi(manbalar, "sotadi")     # siz olsangiz: bank sotadi
+    sot = eng_yaxshi(manbalar, "oladi") if any(manbalar) else []      # siz sotsangiz: bank oladi
+    ol_ = eng_yaxshi(manbalar, "sotadi") if any(manbalar) else []     # siz olsangiz: bank sotadi
     log("Sotsangiz:", sot, " Olsangiz:", ol_)
-    if len(sot) < 3 or len(ol_) < 3:
+    if (len(sot) < 3 or len(ol_) < 3) and not yumshoq:
         raise RuntimeError("Bank kurslari yetarli emas")
+    tanla = tanla_ if not yumshoq else tanla_yumshoq
 
     op = oldingi.get("narxlar", {})
     y = {k: yahoo(s) for k, s in (("oltin", "GC=F"), ("kumush", "SI=F"), ("neft", "BZ=F"), ("mis", "HG=F"))}
@@ -280,8 +345,9 @@ def yigish(bugun, oldingi):
     if te_foiz is not None and y["neft"]:
         y["neft"]["foiz"] = te_foiz
     mis = tanla("Mis, $/funt", [y["mis"] and y["mis"]["narx"], cn.get("@HG.1"), gold_api("HG")], op.get("mis"))
-    if None in (oltin, kumush, neft, mis):
-        raise RuntimeError("Jahon narxlaridan biri olinmadi")
+    yoq = [n for n, v in (("oltin", oltin), ("kumush", kumush), ("neft", neft), ("mis", mis)) if v is None]
+    if yoq and (not yumshoq or len(yoq) > 2):
+        raise RuntimeError("Jahon narxlari olinmadi: " + ", ".join(yoq))
     foiz = lambda k: round(y[k]["foiz"], 1) if y[k] and y[k]["foiz"] is not None else 0.0
     vaqtlar = [y[k]["vaqt"] for k in y if y[k]]
     bozor_kun = max(vaqtlar) if vaqtlar else bugun
@@ -294,12 +360,12 @@ def yigish(bugun, oldingi):
         "sotish": [[n, somda(v)] for n, v in sot],
         "olish": [[n, somda(v)] for n, v in ol_],
         "bozor_sana": f"{bozor_kun.day}-{OY[bozor_kun.month-1]} holati",
-        "bozor": [
-            {"tur": "oltin", "belgi": "Au", "nom": "Oltin", "birlik": "1 gramm", "narx": dollarda(oltin / UNSIYA), "foiz": foiz("oltin")},
-            {"tur": "kumush", "belgi": "Ag", "nom": "Kumush", "birlik": "1 gramm", "narx": dollarda(kumush / UNSIYA), "foiz": foiz("kumush")},
-            {"tur": "neft", "belgi": "", "nom": "Neft, Brent", "birlik": "1 barrel", "narx": dollarda(neft), "foiz": foiz("neft")},
-            {"tur": "mis", "belgi": "Cu", "nom": "Mis", "birlik": "1 kg", "narx": dollarda(mis / FUNT), "foiz": foiz("mis")},
-        ],
+        "bozor": [x for x in (
+            oltin and {"tur": "oltin", "belgi": "Au", "nom": "Oltin", "birlik": "1 gramm", "narx": dollarda(oltin / UNSIYA), "foiz": foiz("oltin")},
+            kumush and {"tur": "kumush", "belgi": "Ag", "nom": "Kumush", "birlik": "1 gramm", "narx": dollarda(kumush / UNSIYA), "foiz": foiz("kumush")},
+            neft and {"tur": "neft", "belgi": "", "nom": "Neft, Brent", "birlik": "1 barrel", "narx": dollarda(neft), "foiz": foiz("neft")},
+            mis and {"tur": "mis", "belgi": "Cu", "nom": "Mis", "birlik": "1 kg", "narx": dollarda(mis / FUNT), "foiz": foiz("mis")},
+        ) if x],
         "quyma": {"nom": "Markaziy bank quymasida 1 gramm oltin", "sotish": f"{somda(q)} so'm"} if q else None,
         "manba": "cbu.uz, bank.uz, qulaykurs.uz, jahon birjalari  \u00b7  chorsoo.uz",
     }
@@ -313,16 +379,16 @@ def yigish(bugun, oldingi):
 
     f = mb["farq"]
     belgi = f" (\u25b2 {somda(abs(f), 2)})" if f > 0 else f" (\u25bc {somda(abs(f), 2)})" if f < 0 else ""
-    b = {x["tur"]: x for x in data["bozor"]}
+    qator = {"oltin": ("\U0001F947 Oltin", "1 gramm"), "kumush": ("\U0001F948 Kumush", "1 gramm"),
+             "neft": ("\U0001F6E2 Neft", "1 barrel"), "mis": ("\U0001F7E0 Mis", "1 kg")}
     matn = (
         f"<b>\U0001F4B5 Dollar \u2014 {somda(mb['kurs'], 2)} so\u2018m{belgi}</b>\n\n"
-        f"\U0001F947 Oltin \u2014 {b['oltin']['narx']} (1 gramm)\n"
-        f"\U0001F948 Kumush \u2014 {b['kumush']['narx']} (1 gramm)\n"
-        f"\U0001F6E2 Neft \u2014 {b['neft']['narx']} (1 barrel)\n"
-        f"\U0001F7E0 Mis \u2014 {b['mis']['narx']} (1 kg)\n\n"
-        f"{bugun:%d.%m.%Y}"
+        + "".join(f"{qator[x['tur']][0]} \u2014 {x['narx']} ({qator[x['tur']][1]})\n" for x in data["bozor"])
+        + f"\n{bugun:%d.%m.%Y}"
     )
-    narxlar = {"oltin": oltin, "kumush": kumush, "neft": neft, "mis": mis, "usd": mb["kurs"]}
+    # topilmagan narx o'rnida oxirgi ma'lum qiymat saqlanadi, ertangi solishtirish uchun
+    narxlar = {k: (v if v is not None else op.get(k)) for k, v in
+               (("oltin", oltin), ("kumush", kumush), ("neft", neft), ("mis", mis), ("usd", mb["kurs"]), ("usd_farq", mb["farq"]))}
     return data, matn, narxlar
 
 
@@ -341,8 +407,15 @@ def tg(metod, maydonlar, fayl=None):
         req = urllib.request.Request(url, data=tana, headers={"Content-Type": f"multipart/form-data; boundary={chegara}"})
     else:
         req = urllib.request.Request(url, data=json.dumps(maydonlar).encode(), headers={"Content-Type": "application/json"})
-    with urllib.request.urlopen(req, timeout=60) as r:
-        j = json.loads(r.read())
+    for i in range(4):
+        try:
+            with urllib.request.urlopen(req, timeout=60) as r:
+                j = json.loads(r.read())
+            break
+        except urllib.error.HTTPError as e:      # Telegram band bo'lsa kutib qayta yuboradi; boshqa xatoda ikki marta chiqmasligi uchun to'xtaydi
+            if e.code not in (429, 500, 502, 503) or i == 3:
+                raise RuntimeError(f"Telegram {metod}: {e.code} {e.read()[:300]!r}")
+            time.sleep(20 * (i + 1))
     if not j.get("ok"):
         raise RuntimeError(f"Telegram: {j}")
     return j["result"]
@@ -376,13 +449,30 @@ def main():
             log(f"06:50 gacha {int(kut)} soniya kutiladi")
             time.sleep(kut)
 
-    try:
-        data, matn, narxlar = yigish(bugun, oldingi)
-    except Exception as e:
-        log("XATO:", e)
-        if rejim != "quruq":
-            adminga(f"\u26a0\ufe0f Chorsoo kurs posti tayyorlanmadi ({bugun:%d.%m.%Y}).\nSabab: {e}\n\nKanalga hech narsa chiqmadi.")
-        sys.exit(1)
+    # Kanal rejimida taslim bo'lmaydi: har 5 daqiqada, 12:00 gacha (ko'pi bilan 5,5 soat) qayta urinadi.
+    # 07:10 dan keyin yetishmagan bank kursi yoki bitta-ikkita jahon narxi postni ushlab turmaydi.
+    boshlandi = time.time()
+    oxiri = dt.datetime.combine(bugun, dt.time(12, 0), TZ)
+    ogoh, urinish = False, 0
+    while True:
+        urinish += 1
+        hozir = dt.datetime.now(TZ)
+        try:
+            data, matn, narxlar = yigish(bugun, oldingi, yumshoq=rejim == "kanal" and hozir.time() >= dt.time(7, 10))
+            break
+        except Exception as e:
+            log(f"XATO ({urinish}-urinish):", e)
+            hozir = dt.datetime.now(TZ)
+            davom = rejim == "kanal" and hozir < oxiri and time.time() - boshlandi < 5.5 * 3600
+            if not davom:
+                if rejim != "quruq" and (ogoh or urinish == 1 and hozir < oxiri or rejim == "sinov"):
+                    adminga(f"\u26a0\ufe0f Chorsoo kurs posti bugun chiqmadi ({bugun:%d.%m.%Y}).\nSabab: {e}")
+                sys.exit(1)
+            if not ogoh and hozir.time() >= dt.time(7, 0):
+                adminga(f"\u23f3 Chorsoo kurs posti kechikyapti ({bugun:%d.%m.%Y}).\nSabab: {e}\n\n"
+                        "Har 5 daqiqada o'zim qayta urinaman, 12:00 gacha. Sizdan hech narsa kerak emas.")
+                ogoh = True
+            time.sleep(300)
 
     json.dump(data, open("kurs_data.json", "w", encoding="utf-8"), ensure_ascii=False, indent=1)
     open("kurs_matn.txt", "w", encoding="utf-8").write(matn)

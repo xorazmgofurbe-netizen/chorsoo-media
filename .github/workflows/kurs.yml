@@ -3,6 +3,7 @@ on:
   # GitHub jadvali 1 soatgacha kechikishi mumkin, shuning uchun 05:10 dan boshlab bir necha marta urinadi.
   # Birinchi ishga tushgani 06:50 gacha kutadi, narxlarni yig'adi va aynan 07:00 da yuboradi.
   # Qolganlari bugun chiqqanini ko'rib, hech narsa qilmaydi.
+  # Narx topilmasa, o'sha ishga tushirishning o'zi har 5 daqiqada 12:00 gacha qayta urinadi.
   schedule:
     - cron: "10 0 * * *"   # 05:10 Toshkent
     - cron: "40 0 * * *"   # 05:40
@@ -25,11 +26,11 @@ concurrency:
 jobs:
   post:
     runs-on: ubuntu-latest
-    timeout-minutes: 150
+    timeout-minutes: 355
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
         with:
-          ref: main
+          ref: ${{ github.ref_name }}
       - run: pip install -q pillow
       - name: Narxlar, rasm va yuborish
         env:
@@ -43,4 +44,4 @@ jobs:
           git config user.name "chorsoo-bot"
           git config user.email "chorsoo-bot@users.noreply.github.com"
           git add kurs_bot/holat.json || true
-          git diff --cached --quiet || (git commit -m "Kurs posti $(TZ=Asia/Tashkent date +%F)" && git push)
+          git diff --cached --quiet || (git commit -m "Kurs posti $(TZ=Asia/Tashkent date +%F)" && (git push || (git pull --rebase && git push)))

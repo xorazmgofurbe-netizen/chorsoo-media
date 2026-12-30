@@ -62,6 +62,8 @@ for k,(nom,rows) in enumerate((("SOTSANGIZ",D["sotish"]),("OLSANGIZ",D["olish"])
     for i,(bank,v) in enumerate(rows[:3]):
         c=TEAL; w="Bold"      # hamma bank bir xil rangda
         T(x,562+i*66,bank,f(SERIF,w,32),c); T(xr,562+i*66,v,f(SERIF,w,40),c,"rs")
+if not D["sotish"] and not D["olish"]:
+    for x in (X0,X0+444): T(x,562,tut("hozircha ma'lumot yo'q"),f(SERIF,"Italic",30),KUL)
 if D.get("izoh"): T(X0,762,D["izoh"],f(SERIF,"Italic",27),NAVY)
 
 # yirtish chizig'i
