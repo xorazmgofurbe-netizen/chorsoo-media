@@ -77,7 +77,8 @@ def mb_zaxira():
     """cbu.uz ishlamasa: Markaziy bank kursini ko'chirib turadigan uchta sayt. {sayt: (kurs, farq yoki None)}"""
     n = {}
     t = ol("https://qulaykurs.uz/", tries=2)
-    m = t and re.search(r"Markaziy bank kursi[^<]{0,12}1 dollar = ([\d\s\u00a0]+,\d\d) so.m(?: \(kechagidan ([+\-\u2212][\d\s\u00a0]+(?:,\d+)?)\))?", t)
+    uslub = r"Markaziy bank kursi[^<]{0,12}1 dollar = ([\d\s\u00a0]+,\d\d) so.m(?:\s*\(kechagidan\s*([+\-\u2212][\d\s\u00a0]+(?:,\d+)?)\))?"
+    m = max(re.finditer(uslub, t), key=lambda x: bool(x.group(2)), default=None) if t else None      # farqi yozilgani afzal
     if m:
         n["qulaykurs.uz"] = (son(m.group(1)), son(m.group(2).replace("\u2212", "-")) if m.group(2) else None)
     t = ol("https://bank.uz/uz/currency", tries=2)
@@ -86,9 +87,10 @@ def mb_zaxira():
         n["bank.uz"] = (son(m.group(1)), None)
     t = ol("https://goldenpages.uz/kurs/", tries=2)
     v = re.findall(r'<td>\s*<span class="text-nowrap">\s*(1\d \d{3}\.\d\d)\s*</span>', t) if t else []
-    v = [son(x) for i, x in enumerate(v) if i == 0 or x != v[i - 1]]
+    v = [son(x) for x in v]
     if v:
-        n["goldenpages.uz"] = (v[0], round(v[0] - v[1], 2) if len(v) > 1 and abs(v[1] / v[0] - 1) < 0.03 else None)
+        oldin = [x for x in v if x != v[0] and abs(x / v[0] - 1) < 0.015]      # jadvalda boshqa valyutalar ham bor
+        n["goldenpages.uz"] = (v[0], round(v[0] - oldin[0], 2) if oldin else None)
     return n
 
 
