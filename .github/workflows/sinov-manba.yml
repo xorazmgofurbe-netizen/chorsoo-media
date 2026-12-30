@@ -1,0 +1,12 @@
+name: sinov-manba
+on:
+  push:
+    branches: [tuzatish]
+permissions:
+  contents: read
+jobs:
+  t:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: python3 sinov/manba.py
