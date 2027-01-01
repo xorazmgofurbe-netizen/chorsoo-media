@@ -7,9 +7,11 @@ permissions:
 jobs:
   t:
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - run: pip install -q pillow
-      - run: python3 sinov/manba.py
-      - uses: actions/upload-artifact@v4
-        with: {name: rasmlar, path: sinov/*.png}
+      - env:
+          KURS_BOT_TOKEN: ${{ secrets.KURS_BOT_TOKEN }}
+          ADMIN_CHAT: ${{ secrets.ADMIN_CHAT }}
+        run: python3 sinov/manba.py

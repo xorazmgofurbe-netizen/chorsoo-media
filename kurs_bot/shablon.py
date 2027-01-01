@@ -95,7 +95,8 @@ def bochka(cx,yb):
     d.ellipse([(cx-g+5)*S,(yb-h-e+3)*S,(cx+g-5)*S,(yb-h+e-2)*S],fill=a)
     d.ellipse([(cx+8)*S,(yb-h-2)*S,(cx+17)*S,(yb-h+2.5)*S],fill=c)
 
-B=D["bozor"]; kw=(X1-X0)/len(B)
+B=D["bozor"]; kw=(X1-X0)/max(len(B),1)
+if not B: T(540,1000,tut("hozircha ma'lumot yo'q"),f(SERIF,"Italic",30),KUL,"ms")
 for i,b in enumerate(B):
     cx=X0+kw*(i+.5)
     if i: R(X0+kw*i,892,X0+kw*i+1,1104,LINE)
@@ -104,7 +105,9 @@ for i,b in enumerate(B):
     T(cx,1004,b["nom"],nf,NAVY,"ms")
     T(cx,1028,b["birlik"],uf,KUL,"ms")
     T(cx,1072,b["narx"],f(SERIF,"Bold",40),NAVY,"ms")
-    o=b["foiz"]; c=TEAL if o>0 else QIZIL if o<0 else KUL
+    o=b["foiz"]
+    if o is None: continue      # kunlik o'zgarishi noma'lum: hech narsa yozilmaydi
+    c=TEAL if o>0 else QIZIL if o<0 else KUL
     t=f"{abs(o):.1f}%".replace(".",","); ff=f(SANS,"SemiBold",20); w=eni(t,ff)+20
     if o: uch(cx-w/2,1101,o>0,c,6.5); T(cx-w/2+20,1102,t,ff,c)
     else: T(cx,1102,"o\u2018zgarmadi",ff,c,"ms")
