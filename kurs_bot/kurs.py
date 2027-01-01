@@ -244,10 +244,16 @@ def eng_yaxshi(manbalar, tur):
 
 @himoya()
 def yahoo(belgi):
-    t = ol(f"https://query1.finance.yahoo.com/v8/finance/chart/{belgi}?range=5d&interval=1d")
-    if not t:
+    r = None
+    for muddat in ("10d", "1mo"):            # 5d so'rovi bayram kunlari kunlik narxlarsiz keladi (31.12.2026, 01.01.2027)
+        t = ol(f"https://query1.finance.yahoo.com/v8/finance/chart/{belgi}?range={muddat}&interval=1d")
+        if not t:
+            continue
+        r = json.loads(t)["chart"]["result"][0]
+        if ((r.get("indicators", {}).get("quote") or [{}])[0] or {}).get("close"):
+            break
+    if not r:
         return None
-    r = json.loads(t)["chart"]["result"][0]
     m = r["meta"]
     narx = m["regularMarketPrice"]
     kotirovka = (r.get("indicators", {}).get("quote") or [{}])[0] or {}
@@ -287,7 +293,8 @@ def cnbc(belgilar):
     if t:
         try:
             for q in json.loads(t)["FormattedQuoteResult"]["FormattedQuote"]:
-                natija[q["symbol"]] = float(q["last"].replace(",", ""))
+                f = re.match(r"([+-]?[\d.]+)%", q.get("change_pct") or "")
+                natija[q["symbol"]] = (float(q["last"].replace(",", "")), float(f.group(1)) if f else None)
         except Exception as e:
             log(f"  ! cnbc: {e}")
     return natija
@@ -314,7 +321,9 @@ def tanla_(nom, qiymatlar, oldingi=None):
     q2 = [v for v in q if abs(v / o - 1) <= 0.03] or q
     tashlandi = [v for v in q if v not in q2]
     natija = statistics.median(q2)
-    if oldingi and abs(natija / oldingi - 1) > 0.15:       # bir kunda 15% dan ko'p sakrash: shubhali
+    if oldingi and abs(natija / oldingi - 1) > 0.15 and len(q2) >= 2:
+        log(f"  ~ {nom}: {oldingi:.2f} dan {natija:.2f} ga sakragan, lekin {len(q2)} ta manba tasdiqladi, olindi")
+    elif oldingi and abs(natija / oldingi - 1) > 0.15:     # bitta manba 15% dan ko'p sakrash ko'rsatsa: shubhali
         raise RuntimeError(f"{nom}: {natija:.2f} kechagidan ({oldingi:.2f}) juda farq qiladi")
     log(f"{nom}: manbalar {[round(v, 3) for v in q]}" + (f", tashlandi {tashlandi}" if tashlandi else "") + f" -> {natija:.3f}")
     return natija
@@ -376,18 +385,23 @@ def yigish(bugun, oldingi, yumshoq=False):
     y = {k: yahoo(s) for k, s in (("oltin", "GC=F"), ("kumush", "SI=F"), ("neft", "BZ=F"), ("mis", "HG=F"))}
     oltin = tanla("Oltin, $/unsiya", [y["oltin"] and y["oltin"]["narx"], gold_api("XAU"), swissquote("XAU")], op.get("oltin"))
     kumush = tanla("Kumush, $/unsiya", [y["kumush"] and y["kumush"]["narx"], gold_api("XAG"), swissquote("XAG")], op.get("kumush"))
-    cn = cnbc(["@LCO.1", "@HG.1"])
+    cn = cnbc(["@LCO.1", "@HG.1", "@GC.1", "@SI.1"])
+    cn_narx = lambda b: cn.get(b, (None, None))[0]
     te_narx, te_foiz = te_brent()
     # Brent: ICE Brent (CNBC va Trading Economics). Yahoo'dagi BZ=F boshqa birja, faqat ikkalasi ishlamasa olinadi.
-    neft = tanla("Neft Brent, $/barrel", [cn.get("@LCO.1"), te_narx], op.get("neft")) \
+    neft = tanla("Neft Brent, $/barrel", [cn_narx("@LCO.1"), te_narx], op.get("neft")) \
         or tanla("Neft Brent (zaxira, Yahoo), $/barrel", [y["neft"] and y["neft"]["narx"]], op.get("neft"))
     if y["neft"] or te_foiz is not None:
         y["neft"] = {"narx": None, "vaqt": None, **(y["neft"] or {}), "foiz": te_foiz}      # BZ=F foizi boshqa birjaniki, olinmaydi
-    mis = tanla("Mis, $/funt", [y["mis"] and y["mis"]["narx"], cn.get("@HG.1"), gold_api("HG")], op.get("mis"))
+    mis = tanla("Mis, $/funt", [y["mis"] and y["mis"]["narx"], cn_narx("@HG.1"), gold_api("HG")], op.get("mis"))
     yoq = [n for n, v in (("oltin", oltin), ("kumush", kumush), ("neft", neft), ("mis", mis)) if v is None]
     if yoq and not yumshoq:
         raise RuntimeError("Jahon narxlari olinmadi: " + ", ".join(yoq))
-    foiz = lambda k: round(y[k]["foiz"], 1) if y[k] and y[k]["foiz"] is not None else None      # None: rasmda o'zgarish yozilmaydi
+    def foiz(k):                     # Yahoo'da foiz bo'lmasa CNBC'niki; ikkalasida ham bo'lmasa None (rasmda o'zgarish yozilmaydi)
+        f = y[k]["foiz"] if y[k] else None
+        if f is None:
+            f = cn.get({"oltin": "@GC.1", "kumush": "@SI.1", "neft": "@LCO.1", "mis": "@HG.1"}[k], (None, None))[1]
+        return None if f is None else round(f, 1)
     vaqtlar = [y[k]["vaqt"] for k in y if y[k] and y[k]["vaqt"]]
     bozor_kun = max(vaqtlar) if vaqtlar else bugun
 
