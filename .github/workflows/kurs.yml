@@ -4,6 +4,7 @@ on:
   # Birinchi ishga tushgani 06:50 gacha kutadi, narxlarni yig'adi va aynan 07:00 da yuboradi.
   # Qolganlari bugun chiqqanini ko'rib, hech narsa qilmaydi.
   # Narx topilmasa, o'sha ishga tushirishning o'zi har 5 daqiqada 12:00 gacha qayta urinadi.
+  # 07:00 dan boshlab dollar kursi topilsa bas: yetishmagan boshqa narx postni ushlab turmaydi.
   schedule:
     - cron: "10 0 * * *"   # 05:10 Toshkent
     - cron: "40 0 * * *"   # 05:40
